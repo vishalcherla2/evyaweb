@@ -356,9 +356,17 @@ const styles = {
     backgroundColor: pallette.white,
   },
   // Search container
-  searchContainer: {
+  // searchContainer: {
+  //   position: 'absolute',
+  //   top: 20,
+  //   left: 20,
+  //   right: 20,
+  //   zIndex: 1000,
+  // },
+
+ searchContainer: {
     position: 'absolute',
-    top: 20,
+    top: 60,
     left: 20,
     right: 20,
     zIndex: 1000,
@@ -466,7 +474,7 @@ const styles = {
   // Filter container
   filterContainer: {
     position: 'absolute',
-    top: '80px',
+    top: '100px',
     left: '20px',
     right: '20px',
     zIndex: 1000,

@@ -1,10 +1,9 @@
-
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { MapContainer, TileLayer, Marker, Popup, CircleMarker, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
-import { FaCrosshairs, FaList, FaDirections, FaSearch, FaBolt, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
+import { FaCrosshairs, FaList, FaDirections, FaSearch, FaBolt, FaSpinner } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
 import MapController from './MapController';
 import FitBounds from './FitBounds';
@@ -25,12 +24,24 @@ L.Icon.Default.mergeOptions({
 });
 
 // Map Move Listener Component
-const MapMoveListener = ({ onLocationChange, debounceDelay = 1500 }) => {
+const MapMoveListener = ({ onLocationChange, debounceDelay = 1500, isProgrammaticMove }) => {
   const timeoutRef = useRef(null);
   const lastCenterRef = useRef(null);
+  const programmaticMoveRef = useRef(false);
+
+  // Update programmatic move ref when prop changes
+  useEffect(() => {
+    programmaticMoveRef.current = isProgrammaticMove;
+  }, [isProgrammaticMove]);
 
   const map = useMapEvents({
     moveend: () => {
+      // Skip if this is a programmatic move
+      if (programmaticMoveRef.current) {
+        console.log('Skipping API call - programmatic move');
+        return;
+      }
+
       const center = map.getCenter();
       
       // Prevent duplicate calls for same location
@@ -90,11 +101,26 @@ const MapSection = () => {
   const [isMapMovedByUser, setIsMapMovedByUser] = useState(false);
   const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [isLocating, setIsLocating] = useState(false);
+  const [isProgrammaticMove, setIsProgrammaticMove] = useState(false); // Add this
   
   const mapRef = useRef(null);
   const cardsRef = useRef(null);
   const markerRefs = useRef({});
   const lastFetchLocationRef = useRef(null);
+  const navigationTimeoutRef = useRef(null);
+
+  const [rotation, setRotation] = useState(0);
+const [location,setLocation]=useState(false);
+
+useEffect(() => {
+  if (!location) return;
+
+  const interval = setInterval(() => {
+    setRotation((prev) => prev + 30);
+  }, 50);
+
+  return () => clearInterval(interval);
+}, [location]);
 
   // Get station coordinates
   const getStationCoordinates = useCallback((station) => {
@@ -154,33 +180,42 @@ const MapSection = () => {
     }
   }, [currentLocation, fetchStationsWithParams]);
 
-  // Handle map location change
+  // Handle map location change (only for user moves)
   const handleMapLocationChange = useCallback((location) => {
     setIsMapMovedByUser(true);
     setIsInitialLoad(false);
     setCurrentLocation(location);
     setShouldFitBounds(false);
     
+    // Clear selected station when user moves map
+    setSelectedStation(null);
+    setCardsVisible(false);
+    
     const activeFilters = lastUsedParams?.filters || {};
     fetchStationsWithParams(location, activeFilters);
   }, [fetchStationsWithParams, lastUsedParams]);
 
   // Center on user location
+// Center on user location
   const centerOnUser = useCallback(() => {
     if (!navigator.geolocation) {
       // Fallback for browsers without geolocation
       if (currentLocation) {
+        setIsProgrammaticMove(true);
         setFlyToLocation([currentLocation.lat, currentLocation.lng]);
         setFlyToZoom(14);
         setShouldFly(true);
         setSelectedStation(null);
         setCardsVisible(false);
         setIsMapMovedByUser(false);
+        
+        // Reset programmatic move flag after animation
+        setTimeout(() => setIsProgrammaticMove(false), 1000);
       }
       return;
     }
 
-    setIsLocating(true);
+    setLocation(true);
     
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -193,29 +228,36 @@ const MapSection = () => {
         setCurrentLocation(freshLocation);
         
         // Fly to the fresh location
+        setIsProgrammaticMove(true);
         setFlyToLocation([freshLocation.lat, freshLocation.lng]);
         setFlyToZoom(14);
         setShouldFly(true);
         setSelectedStation(null);
         setCardsVisible(false);
         setIsMapMovedByUser(false);
-        setIsLocating(false);
+        setLocation(false);
+        
+        // Reset programmatic move flag after animation
+        setTimeout(() => setIsProgrammaticMove(false), 1000);
         
         // Re-fetch stations for the new location
         const existingFilters = lastUsedParams?.filters || {};
         fetchStationsWithParams(freshLocation, existingFilters);
       },
       (err) => {
-        setIsLocating(false);
+        setLocation(false);
         
         // Fallback to existing location
         if (currentLocation) {
+          setIsProgrammaticMove(true);
           setFlyToLocation([currentLocation.lat, currentLocation.lng]);
           setFlyToZoom(14);
           setShouldFly(true);
           setSelectedStation(null);
           setCardsVisible(false);
           setIsMapMovedByUser(false);
+          
+          setTimeout(() => setIsProgrammaticMove(false), 1000);
         }
       },
       { 
@@ -225,6 +267,7 @@ const MapSection = () => {
       }
     );
   }, [currentLocation, lastUsedParams, fetchStationsWithParams]);
+
 
   // Initial load
   useEffect(() => {
@@ -246,49 +289,17 @@ const MapSection = () => {
             setTimeout(() => setIsInitialLoad(false), 500);
           },
           (err) => {
-            // Get user's approximate location from IP or use safe fallback
-            const getApproximateLocation = () => {
-              // You might want to implement IP-based geolocation here
-              // For now, using a safe approach
-              return new Promise((resolve) => {
-                if (navigator.geolocation) {
-                  navigator.geolocation.getCurrentPosition(
-                    (pos) => resolve({
-                      lat: pos.coords.latitude,
-                      lng: pos.coords.longitude
-                    }),
-                    () => resolve(null),
-                    { timeout: 5000 }
-                  );
-                } else {
-                  resolve(null);
-                }
-              });
+            const centralLocation = { 
+              lat: 20.5937,  // Approximate center of India
+              lng: 78.9629 
             };
-
-            getApproximateLocation().then(location => {
-              if (location) {
-                setCurrentLocation(location);
-                setIsMapMovedByUser(false);
-                
-                const existingFilters = lastUsedParams?.filters || {};
-                fetchStationsWithParams(location, existingFilters);
-              } else {
-                // Use a central location for the country/region
-                // This should ideally come from app config or user preferences
-                const centralLocation = { 
-                  lat: 20.5937,  // Approximate center of India
-                  lng: 78.9629 
-                };
-                setCurrentLocation(centralLocation);
-                setIsMapMovedByUser(false);
-                
-                const existingFilters = lastUsedParams?.filters || {};
-                fetchStationsWithParams(centralLocation, existingFilters);
-              }
-              
-              setTimeout(() => setIsInitialLoad(false), 500);
-            });
+            setCurrentLocation(centralLocation);
+            setIsMapMovedByUser(false);
+            
+            const existingFilters = lastUsedParams?.filters || {};
+            fetchStationsWithParams(centralLocation, existingFilters);
+            
+            setTimeout(() => setIsInitialLoad(false), 500);
           },
           { 
             enableHighAccuracy: true, 
@@ -330,6 +341,15 @@ const MapSection = () => {
     };
   }, []);
 
+  // Cleanup timeout
+  useEffect(() => {
+    return () => {
+      if (navigationTimeoutRef.current) {
+        clearTimeout(navigationTimeoutRef.current);
+      }
+    };
+  }, []);
+
   // Handle marker click
   const handleMarkerClick = useCallback((station, index) => {
     setSelectedStation(station);
@@ -338,9 +358,19 @@ const MapSection = () => {
     
     const coords = getStationCoordinates(station);
     if (coords.lat && coords.lng) {
+      // Set programmatic move flag before flying
+      setIsProgrammaticMove(true);
       setFlyToLocation([coords.lat, coords.lng]);
-      setFlyToZoom(16);
+      // setFlyToZoom(16);
       setShouldFly(true);
+      
+      // Reset programmatic move flag after animation
+      if (navigationTimeoutRef.current) {
+        clearTimeout(navigationTimeoutRef.current);
+      }
+      navigationTimeoutRef.current = setTimeout(() => {
+        setIsProgrammaticMove(false);
+      }, 1000);
     }
   }, [getStationCoordinates]);
 
@@ -352,9 +382,19 @@ const MapSection = () => {
     
     const coords = getStationCoordinates(station);
     if (coords.lat && coords.lng) {
+      // Set programmatic move flag before flying
+      setIsProgrammaticMove(true);
       setFlyToLocation([coords.lat, coords.lng]);
-      setFlyToZoom(16);
+      // setFlyToZoom(16);
       setShouldFly(true);
+      
+      // Reset programmatic move flag after animation
+      if (navigationTimeoutRef.current) {
+        clearTimeout(navigationTimeoutRef.current);
+      }
+      navigationTimeoutRef.current = setTimeout(() => {
+        setIsProgrammaticMove(false);
+      }, 1000);
     }
   }, [getStationCoordinates]);
 
@@ -393,9 +433,19 @@ const MapSection = () => {
     
     const coords = getStationCoordinates(station);
     if (coords.lat && coords.lng) {
+      // Set programmatic move flag before flying
+      setIsProgrammaticMove(true);
       setFlyToLocation([coords.lat, coords.lng]);
-      setFlyToZoom(16);
+      // setFlyToZoom(16);
       setShouldFly(true);
+      
+      // Reset programmatic move flag after animation
+      if (navigationTimeoutRef.current) {
+        clearTimeout(navigationTimeoutRef.current);
+      }
+      navigationTimeoutRef.current = setTimeout(() => {
+        setIsProgrammaticMove(false);
+      }, 1000);
     }
   }, [stationsWithCoordinates, activeCardIndex, getStationCoordinates]);
 
@@ -414,12 +464,6 @@ const MapSection = () => {
       fetchStationsWithParams(currentLocation, {});
     }
   }, [currentLocation, fetchStationsWithParams]);
-
-  // Handle card click
-  const handleCardClick = useCallback((station) => {
-    const encodedSite = encodeURIComponent(JSON.stringify(station));
-    window.location.href = `evya://stationdetails?station=${encodedSite}`;
-  }, []);
 
   // Handle navigation
   const handleNavigate = useCallback((station) => {
@@ -464,7 +508,10 @@ const MapSection = () => {
             url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
           />
 
-          <MapMoveListener onLocationChange={handleMapLocationChange} />
+          <MapMoveListener 
+            onLocationChange={handleMapLocationChange} 
+            isProgrammaticMove={isProgrammaticMove}
+          />
 
           {/* Fit bounds for initial load only */}
           {isInitialLoad && shouldFitBounds && stationsWithCoordinates.length > 0 && (
@@ -507,7 +554,7 @@ const MapSection = () => {
 
             return (
               <Marker
-                key={`${station.id || 'station'}-${index}-${coords.lat}-${coords.lng}`}
+                key={`${station.id || 'station'}-${index}`}
                 position={[coords.lat, coords.lng]}
                 icon={createStationIcon(station, isSelected)}
                 eventHandlers={{
@@ -528,14 +575,14 @@ const MapSection = () => {
 
         {/* Loading Overlay */}
         {stationsLoading && isInitialLoad && (
-          <div>
+          <div style={styles.overlay}>
             <Spinner size={80} color={pallette.primary} message="Loading charging stations..." />
           </div>
         )}
 
         {/* Locating Overlay */}
         {isLocating && (
-          <div >
+          <div style={styles.overlay}>
             <Spinner size={80} color={pallette.primary} message="Getting your current location..." />
           </div>
         )}
@@ -562,14 +609,14 @@ const MapSection = () => {
                 : "No charging stations found in your area"
               } 
             />
-            {hasActiveFilters && (
+            {/* {hasActiveFilters && (
               <button 
                 onClick={handleClearFilters}
                 style={styles.clearFiltersButton}
               >
                 Clear Filters
               </button>
-            )}
+            )} */}
           </div>
         )}
 
@@ -604,7 +651,16 @@ const MapSection = () => {
             onClick={centerOnUser}
             title="Center on my location"
           >
-            <FaCrosshairs style={styles.actionIcon} />
+             {!location ? (
+  <FaCrosshairs style={styles.actionIcon} />
+) : (
+  <FaSpinner
+    style={{
+      ...styles.actionIcon,
+      transform: `rotate(${rotation}deg)`
+    }}
+  />
+)}
           </button>
         </div>
 

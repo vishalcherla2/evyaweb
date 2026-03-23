@@ -22,8 +22,12 @@ const FilterTabs = ({ onFilterChange }) => {
     { label: 'DC', value: 'DC' }
    
   ];
-  
+  //vishal added
   const FILTER_CATEGORIES = {
+    chargerType: [
+    { label: 'AC', value: 'AC' },
+    { label: 'DC', value: 'DC' }
+  ],
     connectorType: [
       { label: 'CCS2', value: 'CCS2' },
       { label: 'CCS1', value: 'CCS1' },
@@ -118,33 +122,69 @@ const FilterTabs = ({ onFilterChange }) => {
     console.log('Updated filters state:', updatedFilters);
   };
 
-  const clearFilters = () => {
-    console.log('Clearing all filters');
-    setActiveTab('');
-    setFilters({
-      chargerType: null,
-      connectorType: null,
-      status: null,
-    });
-    setExpandedCategory(null);
-    setShowFilterBox(false);
+  // const clearFilters = () => {
+  //   console.log('Clearing all filters');
+  //   setActiveTab('');
+  //   setFilters({
+  //     chargerType: null,
+  //     connectorType: null,
+  //     status: null,
+  //   });
+  //   setExpandedCategory(null);
+  //   setShowFilterBox(false);
 
-    const emptyFilters = {
-      chargerType: null,
-      connectorType: null,
-      status: null,
-    };
+  //   const emptyFilters = {
+  //     chargerType: null,
+  //     connectorType: null,
+  //     status: null,
+  //   };
     
-    dispatch(updateFilters(emptyFilters));
+  //   dispatch(updateFilters(emptyFilters));
     
-    // Notify parent component
-    if (onFilterChange) {
-      console.log('Calling onFilterChange with empty filters');
-      onFilterChange(emptyFilters);
-    }
+  //   // Notify parent component
+  //   if (onFilterChange) {
+  //     console.log('Calling onFilterChange with empty filters');
+  //     onFilterChange(emptyFilters);
+  //   }
+  // };
+
+
+//v added
+const clearFilters = () => {
+  console.log('Clearing all filters');
+
+  setActiveTab('');
+  setFilters({
+    chargerType: null,
+    connectorType: null,
+    status: null,
+  });
+  setExpandedCategory(null);
+  setShowFilterBox(false);
+
+  const emptyFilters = {
+    chargerType: null,
+    connectorType: null,
+    status: null,
   };
 
-  const hasActiveFilters = activeTab || 
+  // Reset Redux filter state
+  dispatch(updateFilters(emptyFilters));
+
+  // 🔹 Fetch all stations again
+  dispatch(fetchStations({ filters: emptyFilters }));
+
+  // Notify parent component (MapSection)
+  if (onFilterChange) {
+    onFilterChange(emptyFilters);
+  }
+};
+
+
+
+  const hasActiveFilters = 
+  //vishal added
+  filters.chargerType ||
     filters.connectorType || 
     filters.status;
 
@@ -197,24 +237,10 @@ const FilterTabs = ({ onFilterChange }) => {
   return (
     <div style={styles.container}>
       <div style={styles.row}>
-        <div style={styles.tabsContainer}>
-          {TABS.map(tab => (
-            <button
-              key={tab.value}
-              style={{
-                ...styles.tab,
-                backgroundColor: activeTab === tab.label ? pallette.primary : pallette.lightgrey,
-                color: activeTab === tab.label ? pallette.white : pallette.primary,
-              }}
-              onClick={() => handleTabClick(tab.label)}
-            >
-              <FaBolt size={14} />
-              <span style={styles.tabText}>{tab.label}</span>
-            </button>
-          ))}
-        </div>
+      
 
         <div style={styles.filterActions}>
+
           {hasActiveFilters && (
             <button style={styles.clearIcon} onClick={clearFilters}>
               <FaTimesCircle size={20} color={pallette.error} />
@@ -233,16 +259,20 @@ const FilterTabs = ({ onFilterChange }) => {
             <FaFilter 
               size={20} 
               color={showFilterBox ? pallette.white : 
-                hasActiveFilters ? pallette.primary : pallette.black} 
+                hasActiveFilters ? pallette.primary : pallette.primary} 
             />
           </button>
-        </div>
-      </div>
+        
+ </div>
 
+
+
+      </div>
       {showFilterBox && (
         <div style={styles.filterBox}>
           <div style={styles.filterTitle}>More Filters</div>
 
+        {renderFilterCategory('chargerType', 'Charger Type', FILTER_CATEGORIES.chargerType)}
           {renderFilterCategory('connectorType', 'Connector Type', FILTER_CATEGORIES.connectorType)}
           {renderFilterCategory('status', 'Status', FILTER_CATEGORIES.status)}
           
@@ -263,21 +293,27 @@ const FilterTabs = ({ onFilterChange }) => {
         </div>
       )}
     </div>
+    
   );
 };
 
 const styles = {
+
+
+
+  //vishal added
   container: {
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    backdropFilter: 'blur(10px)',
-    borderRadius: '12px',
-    padding: '6px',
-    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.1)',
-  },
+  position: "absolute",
+  top: "20px",
+  right: "1px",
+  zIndex: 1000,
+},
+
+
   row: {
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
+     justifyContent: 'space-between',
   },
   tabsContainer: {
     display: 'flex',
@@ -302,17 +338,23 @@ const styles = {
     fontSize: '12px',
     fontWeight: '600',
   },
+
+  //vishal added
   filterActions: {
     display: 'flex',
     alignItems: 'center',
     gap: '8px',
   },
+
+
+
+
   filterIcon: {
     backgroundColor: pallette.lightgrey,
     padding: '8px',
     borderRadius: '50%',
-    width: '36px',
-    height: '36px',
+    width: '44px',
+    height: '44px',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -320,6 +362,7 @@ const styles = {
     border: 'none',
     transition: 'all 0.3s ease',
   },
+  
   clearIcon: {
     background: 'none',
     border: 'none',
@@ -330,14 +373,18 @@ const styles = {
   clearIconHover: {
     transform: 'scale(1.1)',
   },
-  filterBox: {
-    backgroundColor: pallette.white,
-    padding: '16px',
-    marginTop: '12px',
-    borderRadius: '12px',
-    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
-    animation: 'fadeIn 0.3s ease',
-  },
+
+ //vishal added
+filterBox: {
+  position: "absolute",
+  right: "0",
+  top: "65px",
+  width: "260px",
+  backgroundColor: pallette.white,
+  padding: "16px",
+  borderRadius: "12px",
+  boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
+},
   filterTitle: {
     fontSize: '16px',
     fontWeight: '600',
